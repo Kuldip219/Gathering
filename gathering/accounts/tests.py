@@ -503,6 +503,10 @@ class ProfilePictureValidationTests(TemporaryMediaRootMixin, TestCase):
         # The styled label is bound to that input.
         self.assertContains(response, 'for="id_profile_picture"')
         self.assertIn('data-file-name', html)
+        # The picker previews into the avatar, which the JS restores on cancel.
+        self.assertContains(response, 'data-preview-target="#profile-avatar"')
+        self.assertContains(response, 'id="profile-avatar"')
+        self.assertContains(response, 'data-preview-placeholder')
 
 
 class AccountMenuTests(TestCase):
