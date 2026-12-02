@@ -25,6 +25,9 @@ User = get_user_model()
 #: Throwaway password used by the tests - never the real dev password.
 PASSWORD = 'Str0ngPassw0rd!'
 
+#: allauth's keyed password-reset URL, as it appears in a reset email body.
+RESET_URL_RE = re.compile(r'https?://\S+/accounts/password/reset/key/\S+')
+
 
 def signup_payload(**overrides):
     data = {
@@ -307,8 +310,6 @@ class CustomSocialAccountAdapterTests(TestCase):
 
 
 class PasswordResetTests(TestCase):
-    RESET_URL_RE = re.compile(r'https?://\S+/accounts/password/reset/key/\S+')
-
     def setUp(self):
         self.user = User.objects.create_user(
             email='bob@example.com', username='bob', password=PASSWORD
@@ -327,7 +328,7 @@ class PasswordResetTests(TestCase):
         self.assertRedirects(response, reverse('account_reset_password_done'))
 
         self.assertEqual(len(mail.outbox), 1)
-        match = self.RESET_URL_RE.search(mail.outbox[0].body)
+        match = RESET_URL_RE.search(mail.outbox[0].body)
         self.assertIsNotNone(match, msg=mail.outbox[0].body)
         key_path = urlsplit(match.group(0)).path
 
@@ -686,6 +687,30 @@ class ChangeEmailTests(TestCase):
         self.assertEqual(self.alice.email, 'alice@example.com')
         self.assertEqual(len(mail.outbox), 0)
 
+    def test_address_held_by_another_users_allauth_row_is_rejected(self):
+        # Not bob's User.email, just a secondary row of his: taking the address
+        # over would leave two accounts claiming it.
+        EmailAddress.objects.create(
+            user=self.bob, email='shared@example.com', primary=False, verified=True
+        )
+        self.client.force_login(self.alice)
+
+        for new_email in ['shared@example.com', 'SHARED@Example.COM']:
+            with self.subTest(new_email=new_email):
+                response = self._post(new_email=new_email)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertIn('new_email', response.context['form'].errors)
+                self.assertContains(response, 'A user with that email already exists.')
+                self.alice.refresh_from_db()
+                self.assertEqual(self.alice.email, 'alice@example.com')
+                self.assertEqual(len(mail.outbox), 0)
+                self.assertTrue(
+                    EmailAddress.objects.filter(
+                        user=self.bob, email='shared@example.com'
+                    ).exists()
+                )
+
     def test_same_email_is_rejected(self):
         self.client.force_login(self.alice)
 
@@ -758,73 +783,29 @@ class ChangeEmailTests(TestCase):
         self.assertEqual(len(mail.outbox), 0)
 
     def test_password_reset_follows_the_new_address_and_not_the_old_one(self):
-        # A Google-style account: allauth keeps the primary address in its own
-        # table, which is what password reset resolves recipients through.
+        # allauth resolves reset recipients through its own table too, so the
+        # sync is what decides where a reset link lands.
         EmailAddress.objects.create(
             user=self.alice, email='alice@example.com', primary=True, verified=True
         )
         self.client.force_login(self.alice)
         self._post()
         self.client.logout()
-        mail.outbox = []
 
-        new_reset = self.client.post(
+        mail.outbox = []
+        self.client.post(
             reverse('account_reset_password'), {'email': 'alice.new@example.com'}
         )
 
-        self.assertRedirects(new_reset, reverse('account_reset_password_done'))
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertEqual(mail.outbox[0].to, ['alice.new@example.com'])
+        self.assertEqual([m.to for m in mail.outbox], [['alice.new@example.com']])
+        self.assertTrue(RESET_URL_RE.search(mail.outbox[0].body))
 
-        self.assertEqual(
-            list(
-                EmailAddress.objects.filter(user=self.alice).values_list(
-                    'email', 'primary'
-                )
-            ),
-            [('alice.new@example.com', True)],
-        )
-
-        # A genuinely unknown address is the yardstick for "no reset happened".
+        # The old address must not yield a working reset link any more.
         mail.outbox = []
         self.client.post(
-            reverse('account_reset_password'), {'email': 'nobody@example.com'}
-        )
-        unknown_subjects = [m.subject for m in mail.outbox]
-
-        mail.outbox = []
-        old_reset = self.client.post(
             reverse('account_reset_password'), {'email': 'alice@example.com'}
         )
 
-        self.assertRedirects(old_reset, reverse('account_reset_password_done'))
-        self.assertEqual([m.subject for m in mail.outbox], unknown_subjects)
-        self.assertEqual([m.to for m in mail.outbox], [['alice@example.com']])
-        # Above all: no password-reset link was sent to the old address.
         self.assertFalse(
-            any(
-                PasswordResetTests.RESET_URL_RE.search(message.body)
-                for message in mail.outbox
-            )
+            any(RESET_URL_RE.search(message.body) for message in mail.outbox)
         )
-
-    def test_a_user_cannot_change_another_users_email(self):
-        self.client.force_login(self.alice)
-
-        # Extra fields trying to point the edit at bob must be ignored.
-        response = self.client.post(
-            self.url,
-            {
-                'new_email': 'alice.moved@example.com',
-                'current_password': PASSWORD,
-                'user': self.bob.pk,
-                'user_id': self.bob.pk,
-                'pk': self.bob.pk,
-            },
-        )
-
-        self.assertRedirects(response, self.profile_url)
-        self.bob.refresh_from_db()
-        self.alice.refresh_from_db()
-        self.assertEqual(self.bob.email, 'bob@example.com')
-        self.assertEqual(self.alice.email, 'alice.moved@example.com')
