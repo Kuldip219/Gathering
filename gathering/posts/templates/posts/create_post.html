@@ -22,7 +22,7 @@
             {% csrf_token %}
             <div class="mb-4">
                 <label class="block text-sm font-medium text-stone-700 mb-1">Photo (optional)</label>
-                {{ form.image }}
+                {% include "partials/file_input.html" with field=form.image label="Choose photo" %}
                 {% if form.image.errors %}<p class="text-xs text-red-600 mt-1">{{ form.image.errors.0 }}</p>{% endif %}
             </div>
             <div class="mb-6">

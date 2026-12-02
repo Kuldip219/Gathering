@@ -280,3 +280,20 @@ class ImageValidationTests(TemporaryMediaRootMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'accept="image/jpeg,image/png,image/webp"')
 
+    def test_file_input_is_styled_but_still_a_real_upload_field(self):
+        response = self.client.get(self.create_url)
+        html = response.content.decode()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'enctype="multipart/form-data"')
+        # Same field as before: same name, id and accept, still a file input.
+        self.assertContains(response, 'name="image"')
+        self.assertContains(response, 'id="id_image"')
+        self.assertContains(response, 'type="file"')
+        # Visually hidden, never display:none, so it stays keyboard-focusable.
+        self.assertIn('peer sr-only', html)
+        self.assertNotIn('display:none', html)
+        # The styled label is bound to that input.
+        self.assertContains(response, 'for="id_image"')
+        self.assertIn('data-file-name', html)
+

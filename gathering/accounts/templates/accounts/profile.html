@@ -9,13 +9,13 @@
 <div class="max-w-2xl mx-auto py-6 px-4">
 
     <div class="bg-white shadow-sm rounded-2xl p-6 mt-4 border border-stone-200 flex items-center gap-6">
-        <div class="w-24 h-24 rounded-full overflow-hidden bg-stone-200 flex items-center justify-center flex-shrink-0">
+        <div id="profile-avatar" class="w-24 h-24 rounded-full overflow-hidden bg-stone-200 flex items-center justify-center flex-shrink-0">
             {% if profile_user.profile_picture %}
                 <img src="{{ profile_user.profile_picture.url }}"
                      alt="{{ profile_user.username }}"
                      class="w-full h-full object-cover">
             {% else %}
-                <span class="text-3xl font-semibold text-stone-500">
+                <span data-preview-placeholder class="text-3xl font-semibold text-stone-500">
                     {{ profile_user.username|first|upper }}
                 </span>
             {% endif %}
@@ -43,7 +43,7 @@
                 </div>
                 <div class="mb-4">
                     <label class="block text-sm font-medium text-stone-700 mb-1">Profile picture</label>
-                    {{ form.profile_picture }}
+                    {% include "partials/file_input.html" with field=form.profile_picture label="Choose picture" preview_target="#profile-avatar" %}
                     {% if form.profile_picture.errors %}<p class="text-xs text-red-600 mt-1">{{ form.profile_picture.errors.0 }}</p>{% endif %}
                 </div>
                 <button type="submit"
